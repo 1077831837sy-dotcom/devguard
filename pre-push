@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# pre-push —— 推代码前先自己验一遍。装在 .git/hooks/pre-push
+# 安装：cp pre-push .git/hooks/pre-push && chmod +x .git/hooks/pre-push
+# 跳过（真急的时候）：git push --no-verify
+
+set -uo pipefail
+
+# 服务地址，本地起服务时是它；没起服务就只跑构建
+B=${B:-http://127.0.0.1:3000}
+
+echo "== 1/3 build =="
+if [ -f package.json ] && grep -q '"build"' package.json; then
+  # 把版本号带进构建产物，出错时能对上是哪一版
+  export GIT_SHA=$(git rev-parse --short HEAD)
+  if ! npm run build --silent; then
+    echo "构建失败，不推。"
+    exit 1
+  fi
+else
+  echo "skip 没有 build 脚本"
+fi
+
+echo "== 2/3 服务活着吗 =="
+if curl -sS -m 3 -o /dev/null "$B/health"; then
+  echo "ok   服务在跑"
+
+  echo "== 3/3 smoke =="
+  if ! bash "$(dirname "$0")/../../smoke.sh"; then
+    echo "smoke 有失败项，不推。修完再推，或者 git push --no-verify 强推。"
+    exit 1
+  fi
+else
+  echo "note 本地没起服务，跳过 smoke。"
+  echo "      想验接口就先 npm start，再重跑这次 push。"
+fi
+
+echo "全部通过，放行。"
+exit 0
